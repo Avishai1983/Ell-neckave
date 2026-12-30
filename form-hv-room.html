@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<title>אל-נקווה — מתח גבוה</title>
+<style>
+body{margin:0;min-height:100vh;background:#0f172a;color:#e2e8f0;font-family:Arial,sans-serif;display:flex;align-items:center;justify-content:center;padding:16px;box-sizing:border-box}
+.box{width:100%;max-width:360px;background:#1e293b;border-radius:14px;padding:24px;text-align:center}
+h1{font-size:1.2rem;margin:0 0 16px;color:#f59e0b}
+button,.file{display:block;width:100%;box-sizing:border-box;padding:13px;margin-top:10px;border:0;border-radius:9px;background:#f59e0b;color:#111;font-size:1rem;font-weight:700;cursor:pointer}
+button.sec{background:#334155;color:#e2e8f0}
+input[type=email]{width:100%;box-sizing:border-box;padding:12px;margin-top:10px;border-radius:9px;border:1px solid #475569;background:#0f172a;color:#fff;font-size:1rem;direction:ltr}
+#msg{min-height:1.4em;margin-top:14px;font-size:.9rem;line-height:1.5}
+.row{display:flex;justify-content:space-between;align-items:center;margin-top:8px;font-size:.85rem;direction:ltr}
+.row button{width:auto;margin:0;padding:6px 12px;font-size:.8rem}
+hr{border:0;border-top:1px solid #334155;margin:18px 0 6px}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<div class="box">
+  <h1>אל-נקווה — מתח גבוה</h1>
+  <button id="login" hidden>כניסה עם Google</button>
+  <div id="admin" hidden>
+    <label class="file">העלאת / עדכון הטופס<input type="file" id="file" accept=".html,text/html" hidden></label>
+    <button id="open" class="sec">פתיחת הטופס</button>
+    <hr>
+    <div>שיתוף עם עוד מישהו</div>
+    <input type="email" id="email" placeholder="name@gmail.com">
+    <button id="add" class="sec">הוסף מייל</button>
+    <div id="users"></div>
+  </div>
+  <button id="logout" class="sec" hidden>יציאה</button>
+  <div id="msg">טוען...</div>
+</div>
+<script type="module">
+import { initializeApp } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-app.js";
+import { getAuth, GoogleAuthProvider, signInWithPopup, signOut, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-auth.js";
+import { getDatabase, ref, get, set, remove } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-database.js";
+
+const app = initializeApp({
+  apiKey: "AIzaSyBs6Duv8Xk-Ai5Z_wfwS701xcsDJDH9cYs",
+  authDomain: "ell-neckave.firebaseapp.com",
+  databaseURL: "https://ell-neckave-default-rtdb.europe-west1.firebasedatabase.app",
+  projectId: "ell-neckave",
+  storageBucket: "ell-neckave.firebasestorage.app",
+  messagingSenderId: "1008447188284",
+  appId: "1:1008447188284:web:ecddeddc1707ca1ca48239"
+});
+const OWNER = "avishai1983@gmail.com";
+const auth = getAuth(app), db = getDatabase(app);
+const $ = id => document.getElementById(id);
+const say = t => { $('msg').textContent = t; };
+const manage = new URLSearchParams(location.search).has('admin');
+
+async function openForm() {
+  say('טוען את הטופס...');
+  try {
+    const snap = await get(ref(db, 'hvForm/html'));
+    if (!snap.exists()) { say('הטופס עדיין לא הועלה.'); return false; }
+    document.open(); document.write(snap.val()); document.close();
+    return true;
+  } catch (e) {
+    say(String(e.message).includes('Permission') ? 'למייל הזה אין הרשאה.' : 'לא הצלחתי לטעון. בדוק חיבור לאינטרנט ונסה שוב.');
+    return false;
+  }
+}
+
+async function listUsers() {
+  const snap = await get(ref(db, 'formUsers'));
+  $('users').textContent = '';
+  Object.keys(snap.val() || {}).forEach(k => {
+    const row = document.createElement('div'), name = document.createElement('span'), del = document.createElement('button');
+    row.className = 'row'; name.textContent = k.replaceAll(',', '.'); del.textContent = 'הסר'; del.className = 'sec';
+    del.onclick = async () => { if (confirm('להסיר את ' + name.textContent + '?')) { await remove(ref(db, 'formUsers/' + k)); listUsers(); } };
+    row.append(name, del); $('users').append(row);
+  });
+}
+
+onAuthStateChanged(auth, async user => {
+  const isOwner = !!user && user.email.toLowerCase() === OWNER;
+  $('login').hidden = !!user; $('logout').hidden = !user; $('admin').hidden = true;
+  if (!user) { say(''); return; }
+  if (isOwner) {
+    let exists = false;
+    try { exists = (await get(ref(db, 'hvForm/updatedAt'))).exists(); }
+    catch (e) { say('אין גישה למסד הנתונים. בדוק שה-Rules פורסמו.'); return; }
+    if (!exists || manage) {
+      $('admin').hidden = false;
+      say(exists ? '' : 'העלה את הקובץ private-hv.html');
+      listUsers();
+      return;
+    }
+  }
+  openForm();
+});
+
+$('login').onclick = () => signInWithPopup(auth, new GoogleAuthProvider()).catch(e => say('הכניסה נכשלה: ' + (e.code || e.message)));
+$('logout').onclick = () => signOut(auth);
+$('open').onclick = openForm;
+$('file').onchange = async e => {
+  const f = e.target.files[0]; if (!f) return;
+  const html = await f.text();
+  if (!html.includes('buildPDFHtml')) { say('זה לא קובץ הטופס. בחר את private-hv.html'); e.target.value = ''; return; }
+  say('מעלה...');
+  try {
+    await set(ref(db, 'hvForm'), { html, updatedAt: Date.now() });
+    say('הטופס הועלה ✓ לחץ "פתיחת הטופס"');
+  } catch (err) { say('ההעלאה נכשלה: ' + err.message); }
+  e.target.value = '';
+};
+$('add').onclick = async () => {
+  const v = $('email').value.trim().toLowerCase();
+  if (!/^[^\s@#$\[\]\/]+@[^\s@#$\[\]\/]+\.[a-z]+$/.test(v)) { say('כתובת מייל לא תקינה'); return; }
+  await set(ref(db, 'formUsers/' + v.replaceAll('.', ',')), true);
+  $('email').value = ''; say('נוסף ✓'); listUsers();
+};
+</script>
+</body>
+</html>
